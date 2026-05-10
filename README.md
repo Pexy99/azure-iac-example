@@ -5,35 +5,41 @@ ARM 템플릿으로 Azure 리소스를 배포하고, Python Azure Functions로 �
 ## Architecture
 
 ```mermaid
-flowchart LR
-    UI["Gradio UI<br/>Pipeline ON/OFF<br/>최신 정보 반영 / 질문"]
-    Ingest["Azure Function<br/>/api/ingest<br/>지하철 도착 정보 수집"]
-    Subway["Seoul Open Data<br/>실시간 지하철 API"]
+flowchart TB
+    UI["Gradio UI<br/>수집 / 질문 / Pipeline ON/OFF"]
 
-    subgraph Pipeline["Pipeline"]
-        EH["Event Hub<br/>수집 이벤트 버퍼"]
-        ASA["Stream Analytics<br/>필드 정제 및 전달"]
+    subgraph Collect["1. 최신 정보 수집"]
+        Ingest["Function /api/ingest<br/>지하철 도착 정보 수집"]
+        Subway["Seoul Open Data<br/>실시간 지하철 API"]
     end
 
-    Events["Cosmos DB<br/>subway-events<br/>정제 이벤트 저장"]
-    Indexer["Azure Function<br/>Cosmos DB Change Feed<br/>자동 임베딩"]
-    Vectors["Cosmos DB<br/>subway-vectors<br/>RAG 벡터 저장소"]
-    Chat["Azure Function<br/>/api/chat<br/>벡터 검색 및 프롬프트 구성"]
-    AOAI["Azure OpenAI<br/>Chat / Embedding<br/>답변 생성"]
-    Reindex["Azure Function<br/>/api/reindex<br/>관리용 수동 재색인"]
+    subgraph Pipe["2. Pipeline 처리"]
+        EH["Event Hub<br/>이벤트 버퍼"]
+        ASA["Stream Analytics<br/>필드 정제"]
+        Events["Cosmos DB<br/>subway-events"]
+    end
+
+    subgraph Index["3. 자동 인덱싱"]
+        Indexer["Function<br/>Cosmos Change Feed"]
+        Embed["Azure OpenAI<br/>Embedding"]
+        Vectors["Cosmos DB<br/>subway-vectors"]
+    end
+
+    subgraph Answer["4. RAG 챗봇"]
+        Chat["Function /api/chat<br/>검색 + 프롬프트"]
+        AOAI["Azure OpenAI<br/>Chat"]
+    end
+
+    Reindex["Function /api/reindex<br/>수동 재색인"]
 
     UI -->|"최신 정보 반영"| Ingest
-    Ingest --> Subway
-    Subway --> Ingest
-    Ingest --> EH
-    EH --> ASA
-    ASA --> Events
-    Events --> Indexer
-    Indexer --> AOAI
-    Indexer --> Vectors
+    Ingest <--> Subway
+    Ingest --> EH --> ASA --> Events
+    Events --> Indexer --> Embed --> Vectors
     UI -->|"질문"| Chat
-    Chat --> AOAI
     Chat --> Vectors
+    Chat --> AOAI
+    AOAI --> Chat
     Chat --> UI
     Reindex -. "복구 / 샘플 색인" .-> Vectors
 ```
