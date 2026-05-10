@@ -1,0 +1,23 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "FUNCTIONS_WORKER_RUNTIME": "python",
+    "EVENT_HUB_CONNECTION": "",
+    "EVENT_HUB_NAME": "subway-events",
+    "COSMOS_ENDPOINT": "",
+    "COSMOS_KEY": "",
+    "COSMOS_DATABASE": "subway-rag",
+    "COSMOS_CURATED_CONTAINER": "subway-events",
+    "COSMOS_VECTOR_CONTAINER": "subway-vectors",
+    "COSMOS_LEASE_CONTAINER": "subway-leases",
+    "COSMOS_CONNECTION": "",
+    "AZURE_OPENAI_ENDPOINT": "",
+    "AZURE_OPENAI_KEY": "",
+    "AZURE_OPENAI_CHAT_DEPLOYMENT": "chat",
+    "AZURE_OPENAI_EMBEDDING_DEPLOYMENT": "text-embedding-3-small",
+    "AZURE_OPENAI_EMBEDDING_DIMENSIONS": "512",
+    "ALLOW_LOCAL_EMBEDDING_FALLBACK": "true",
+    "SEOUL_SUBWAY_API_KEY": ""
+  }
+}

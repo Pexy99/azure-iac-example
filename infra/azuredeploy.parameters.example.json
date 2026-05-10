@@ -1,0 +1,42 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "projectName": {
+      "value": "subwayrag"
+    },
+    "location": {
+      "value": "koreacentral"
+    },
+    "openAiLocation": {
+      "value": "eastus"
+    },
+    "chatModelName": {
+      "value": "gpt-5-nano"
+    },
+    "chatModelVersion": {
+      "value": "2025-08-07"
+    },
+    "embeddingModelName": {
+      "value": "text-embedding-3-small"
+    },
+    "embeddingDimensions": {
+      "value": 512
+    },
+    "chatDeploymentCapacity": {
+      "value": 1
+    },
+    "chatDeploymentSkuName": {
+      "value": "GlobalStandard"
+    },
+    "embeddingDeploymentCapacity": {
+      "value": 1
+    },
+    "embeddingDeploymentSkuName": {
+      "value": "GlobalStandard"
+    },
+    "seoulSubwayApiKey": {
+      "value": "PUT_YOUR_SEOUL_OPEN_DATA_API_KEY_HERE"
+    }
+  }
+}

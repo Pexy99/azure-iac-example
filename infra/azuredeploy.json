@@ -1,0 +1,527 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "projectName": {
+      "type": "string",
+      "defaultValue": "subwayrag",
+      "maxLength": 12
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "openAiLocation": {
+      "type": "string",
+      "defaultValue": "eastus"
+    },
+    "chatModelName": {
+      "type": "string",
+      "defaultValue": "gpt-5-nano"
+    },
+    "chatModelVersion": {
+      "type": "string",
+      "defaultValue": "2025-08-07"
+    },
+    "embeddingModelName": {
+      "type": "string",
+      "defaultValue": "text-embedding-3-small"
+    },
+    "embeddingDimensions": {
+      "type": "int",
+      "defaultValue": 512
+    },
+    "chatDeploymentCapacity": {
+      "type": "int",
+      "defaultValue": 1,
+      "minValue": 1
+    },
+    "chatDeploymentSkuName": {
+      "type": "string",
+      "defaultValue": "GlobalStandard"
+    },
+    "embeddingDeploymentCapacity": {
+      "type": "int",
+      "defaultValue": 1,
+      "minValue": 1
+    },
+    "embeddingDeploymentSkuName": {
+      "type": "string",
+      "defaultValue": "GlobalStandard"
+    },
+    "seoulSubwayApiKey": {
+      "type": "secureString"
+    }
+  },
+  "variables": {
+    "suffix": "[uniqueString(resourceGroup().id, parameters('projectName'))]",
+    "storageName": "[toLower(format('{0}st{1}', parameters('projectName'), variables('suffix')))]",
+    "eventHubNamespaceName": "[format('{0}-ehns-{1}', parameters('projectName'), variables('suffix'))]",
+    "eventHubName": "subway-events",
+    "asaJobName": "[format('{0}-asa-{1}', parameters('projectName'), variables('suffix'))]",
+    "cosmosAccountName": "[format('{0}-cosmos-{1}', parameters('projectName'), variables('suffix'))]",
+    "cosmosDatabaseName": "subway-rag",
+    "curatedContainerName": "subway-events",
+    "vectorContainerName": "subway-vectors",
+    "leaseContainerName": "subway-leases",
+    "openAiAccountName": "[format('{0}-aoai-{1}', parameters('projectName'), variables('suffix'))]",
+    "chatDeploymentName": "chat",
+    "embeddingDeploymentName": "[parameters('embeddingModelName')]",
+    "functionPlanName": "[format('{0}-plan-{1}', parameters('projectName'), variables('suffix'))]",
+    "functionAppName": "[format('{0}-func-{1}', parameters('projectName'), variables('suffix'))]"
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-05-01",
+      "name": "[variables('storageName')]",
+      "location": "[parameters('location')]",
+      "sku": {
+        "name": "Standard_LRS"
+      },
+      "kind": "StorageV2",
+      "properties": {
+        "minimumTlsVersion": "TLS1_2",
+        "allowBlobPublicAccess": false
+      }
+    },
+    {
+      "type": "Microsoft.EventHub/namespaces",
+      "apiVersion": "2024-01-01",
+      "name": "[variables('eventHubNamespaceName')]",
+      "location": "[parameters('location')]",
+      "sku": {
+        "name": "Basic",
+        "tier": "Basic",
+        "capacity": 1
+      },
+      "properties": {}
+    },
+    {
+      "type": "Microsoft.EventHub/namespaces/eventhubs",
+      "apiVersion": "2024-01-01",
+      "name": "[format('{0}/{1}', variables('eventHubNamespaceName'), variables('eventHubName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.EventHub/namespaces', variables('eventHubNamespaceName'))]"
+      ],
+      "properties": {
+        "messageRetentionInDays": 1,
+        "partitionCount": 1
+      }
+    },
+    {
+      "type": "Microsoft.EventHub/namespaces/authorizationRules",
+      "apiVersion": "2024-01-01",
+      "name": "[format('{0}/function-send-listen', variables('eventHubNamespaceName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.EventHub/namespaces', variables('eventHubNamespaceName'))]"
+      ],
+      "properties": {
+        "rights": [
+          "Listen",
+          "Send"
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts",
+      "apiVersion": "2024-05-15",
+      "name": "[variables('cosmosAccountName')]",
+      "location": "[parameters('location')]",
+      "kind": "GlobalDocumentDB",
+      "properties": {
+        "databaseAccountOfferType": "Standard",
+        "locations": [
+          {
+            "locationName": "[parameters('location')]",
+            "failoverPriority": 0
+          }
+        ],
+        "capabilities": [
+          {
+            "name": "EnableServerless"
+          },
+          {
+            "name": "EnableNoSQLVectorSearch"
+          }
+        ],
+        "consistencyPolicy": {
+          "defaultConsistencyLevel": "Session"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases",
+      "apiVersion": "2024-05-15",
+      "name": "[format('{0}/{1}', variables('cosmosAccountName'), variables('cosmosDatabaseName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts', variables('cosmosAccountName'))]"
+      ],
+      "properties": {
+        "resource": {
+          "id": "[variables('cosmosDatabaseName')]"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers",
+      "apiVersion": "2024-05-15",
+      "name": "[format('{0}/{1}/{2}', variables('cosmosAccountName'), variables('cosmosDatabaseName'), variables('curatedContainerName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts/sqlDatabases', variables('cosmosAccountName'), variables('cosmosDatabaseName'))]"
+      ],
+      "properties": {
+        "resource": {
+          "id": "[variables('curatedContainerName')]",
+          "partitionKey": {
+            "paths": [
+              "/stationName"
+            ],
+            "kind": "Hash"
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers",
+      "apiVersion": "2024-05-15",
+      "name": "[format('{0}/{1}/{2}', variables('cosmosAccountName'), variables('cosmosDatabaseName'), variables('vectorContainerName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts/sqlDatabases', variables('cosmosAccountName'), variables('cosmosDatabaseName'))]"
+      ],
+      "properties": {
+        "resource": {
+          "id": "[variables('vectorContainerName')]",
+          "partitionKey": {
+            "paths": [
+              "/city"
+            ],
+            "kind": "Hash"
+          },
+          "vectorEmbeddingPolicy": {
+            "vectorEmbeddings": [
+              {
+                "path": "/embedding",
+                "dataType": "float32",
+                "distanceFunction": "cosine",
+                "dimensions": "[parameters('embeddingDimensions')]"
+              }
+            ]
+          },
+          "indexingPolicy": {
+            "includedPaths": [
+              {
+                "path": "/*"
+              }
+            ],
+            "excludedPaths": [
+              {
+                "path": "/embedding/*"
+              }
+            ],
+            "vectorIndexes": [
+              {
+                "path": "/embedding",
+                "type": "quantizedFlat"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers",
+      "apiVersion": "2024-05-15",
+      "name": "[format('{0}/{1}/{2}', variables('cosmosAccountName'), variables('cosmosDatabaseName'), variables('leaseContainerName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts/sqlDatabases', variables('cosmosAccountName'), variables('cosmosDatabaseName'))]"
+      ],
+      "properties": {
+        "resource": {
+          "id": "[variables('leaseContainerName')]",
+          "partitionKey": {
+            "paths": [
+              "/id"
+            ],
+            "kind": "Hash"
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.CognitiveServices/accounts",
+      "apiVersion": "2024-10-01",
+      "name": "[variables('openAiAccountName')]",
+      "location": "[parameters('openAiLocation')]",
+      "sku": {
+        "name": "S0"
+      },
+      "kind": "OpenAI",
+      "properties": {
+        "customSubDomainName": "[variables('openAiAccountName')]",
+        "publicNetworkAccess": "Enabled"
+      }
+    },
+    {
+      "type": "Microsoft.CognitiveServices/accounts/deployments",
+      "apiVersion": "2024-10-01",
+      "name": "[format('{0}/{1}', variables('openAiAccountName'), variables('chatDeploymentName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.CognitiveServices/accounts', variables('openAiAccountName'))]"
+      ],
+      "sku": {
+        "name": "[parameters('chatDeploymentSkuName')]",
+        "capacity": "[parameters('chatDeploymentCapacity')]"
+      },
+      "properties": {
+        "model": {
+          "format": "OpenAI",
+          "name": "[parameters('chatModelName')]",
+          "version": "[parameters('chatModelVersion')]"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.CognitiveServices/accounts/deployments",
+      "apiVersion": "2024-10-01",
+      "name": "[format('{0}/{1}', variables('openAiAccountName'), variables('embeddingDeploymentName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.CognitiveServices/accounts/deployments', variables('openAiAccountName'), variables('chatDeploymentName'))]"
+      ],
+      "sku": {
+        "name": "[parameters('embeddingDeploymentSkuName')]",
+        "capacity": "[parameters('embeddingDeploymentCapacity')]"
+      },
+      "properties": {
+        "model": {
+          "format": "OpenAI",
+          "name": "[parameters('embeddingModelName')]",
+          "version": "1"
+        }
+      }
+    },
+    {
+      "type": "Microsoft.Web/serverfarms",
+      "apiVersion": "2023-12-01",
+      "name": "[variables('functionPlanName')]",
+      "location": "[parameters('location')]",
+      "sku": {
+        "name": "Y1",
+        "tier": "Dynamic"
+      },
+      "properties": {
+        "reserved": true
+      }
+    },
+    {
+      "type": "Microsoft.Web/sites",
+      "apiVersion": "2023-12-01",
+      "name": "[variables('functionAppName')]",
+      "location": "[parameters('location')]",
+      "kind": "functionapp,linux",
+      "dependsOn": [
+        "[resourceId('Microsoft.Web/serverfarms', variables('functionPlanName'))]",
+        "[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]",
+        "[resourceId('Microsoft.EventHub/namespaces/authorizationRules', variables('eventHubNamespaceName'), 'function-send-listen')]",
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts', variables('cosmosAccountName'))]",
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers', variables('cosmosAccountName'), variables('cosmosDatabaseName'), variables('leaseContainerName'))]",
+        "[resourceId('Microsoft.CognitiveServices/accounts/deployments', variables('openAiAccountName'), variables('chatDeploymentName'))]",
+        "[resourceId('Microsoft.CognitiveServices/accounts/deployments', variables('openAiAccountName'), variables('embeddingDeploymentName'))]"
+      ],
+      "properties": {
+        "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', variables('functionPlanName'))]",
+        "siteConfig": {
+          "linuxFxVersion": "Python|3.11",
+          "appSettings": [
+            {
+              "name": "AzureWebJobsStorage",
+              "value": "[format('DefaultEndpointsProtocol=https;AccountName={0};EndpointSuffix={1};AccountKey={2}', variables('storageName'), environment().suffixes.storage, listKeys(resourceId('Microsoft.Storage/storageAccounts', variables('storageName')), '2023-05-01').keys[0].value)]"
+            },
+            {
+              "name": "FUNCTIONS_EXTENSION_VERSION",
+              "value": "~4"
+            },
+            {
+              "name": "FUNCTIONS_WORKER_RUNTIME",
+              "value": "python"
+            },
+            {
+              "name": "SCM_DO_BUILD_DURING_DEPLOYMENT",
+              "value": "true"
+            },
+            {
+              "name": "EVENT_HUB_CONNECTION",
+              "value": "[listKeys(resourceId('Microsoft.EventHub/namespaces/authorizationRules', variables('eventHubNamespaceName'), 'function-send-listen'), '2024-01-01').primaryConnectionString]"
+            },
+            {
+              "name": "EVENT_HUB_NAME",
+              "value": "[variables('eventHubName')]"
+            },
+            {
+              "name": "COSMOS_ENDPOINT",
+              "value": "[reference(resourceId('Microsoft.DocumentDB/databaseAccounts', variables('cosmosAccountName')), '2024-05-15').documentEndpoint]"
+            },
+            {
+              "name": "COSMOS_KEY",
+              "value": "[listKeys(resourceId('Microsoft.DocumentDB/databaseAccounts', variables('cosmosAccountName')), '2024-05-15').primaryMasterKey]"
+            },
+            {
+              "name": "COSMOS_DATABASE",
+              "value": "[variables('cosmosDatabaseName')]"
+            },
+            {
+              "name": "COSMOS_CURATED_CONTAINER",
+              "value": "[variables('curatedContainerName')]"
+            },
+            {
+              "name": "COSMOS_VECTOR_CONTAINER",
+              "value": "[variables('vectorContainerName')]"
+            },
+            {
+              "name": "COSMOS_LEASE_CONTAINER",
+              "value": "[variables('leaseContainerName')]"
+            },
+            {
+              "name": "COSMOS_CONNECTION",
+              "value": "[format('AccountEndpoint={0};AccountKey={1};', reference(resourceId('Microsoft.DocumentDB/databaseAccounts', variables('cosmosAccountName')), '2024-05-15').documentEndpoint, listKeys(resourceId('Microsoft.DocumentDB/databaseAccounts', variables('cosmosAccountName')), '2024-05-15').primaryMasterKey)]"
+            },
+            {
+              "name": "AZURE_OPENAI_ENDPOINT",
+              "value": "[reference(resourceId('Microsoft.CognitiveServices/accounts', variables('openAiAccountName')), '2024-10-01').endpoint]"
+            },
+            {
+              "name": "AZURE_OPENAI_KEY",
+              "value": "[listKeys(resourceId('Microsoft.CognitiveServices/accounts', variables('openAiAccountName')), '2024-10-01').key1]"
+            },
+            {
+              "name": "AZURE_OPENAI_CHAT_DEPLOYMENT",
+              "value": "[variables('chatDeploymentName')]"
+            },
+            {
+              "name": "AZURE_OPENAI_EMBEDDING_DEPLOYMENT",
+              "value": "[variables('embeddingDeploymentName')]"
+            },
+            {
+              "name": "AZURE_OPENAI_EMBEDDING_DIMENSIONS",
+              "value": "[string(parameters('embeddingDimensions'))]"
+            },
+            {
+              "name": "ALLOW_LOCAL_EMBEDDING_FALLBACK",
+              "value": "true"
+            },
+            {
+              "name": "SEOUL_SUBWAY_API_KEY",
+              "value": "[parameters('seoulSubwayApiKey')]"
+            }
+          ]
+        },
+        "httpsOnly": true
+      }
+    },
+    {
+      "type": "Microsoft.StreamAnalytics/streamingjobs",
+      "apiVersion": "2021-10-01-preview",
+      "name": "[variables('asaJobName')]",
+      "location": "[parameters('location')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.EventHub/namespaces/eventhubs', variables('eventHubNamespaceName'), variables('eventHubName'))]",
+        "[resourceId('Microsoft.DocumentDB/databaseAccounts/sqlDatabases/containers', variables('cosmosAccountName'), variables('cosmosDatabaseName'), variables('curatedContainerName'))]"
+      ],
+      "properties": {
+        "sku": {
+          "name": "Standard"
+        },
+        "eventsOutOfOrderPolicy": "Adjust",
+        "outputErrorPolicy": "Drop",
+        "eventsOutOfOrderMaxDelayInSeconds": 0,
+        "eventsLateArrivalMaxDelayInSeconds": 5,
+        "dataLocale": "en-US",
+        "compatibilityLevel": "1.2"
+      }
+    },
+    {
+      "type": "Microsoft.StreamAnalytics/streamingjobs/inputs",
+      "apiVersion": "2021-10-01-preview",
+      "name": "[format('{0}/eventHubInput', variables('asaJobName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.StreamAnalytics/streamingjobs', variables('asaJobName'))]"
+      ],
+      "properties": {
+        "type": "Stream",
+        "datasource": {
+          "type": "Microsoft.ServiceBus/EventHub",
+          "properties": {
+            "serviceBusNamespace": "[variables('eventHubNamespaceName')]",
+            "eventHubName": "[variables('eventHubName')]",
+            "sharedAccessPolicyName": "function-send-listen",
+            "sharedAccessPolicyKey": "[listKeys(resourceId('Microsoft.EventHub/namespaces/authorizationRules', variables('eventHubNamespaceName'), 'function-send-listen'), '2024-01-01').primaryKey]"
+          }
+        },
+        "serialization": {
+          "type": "Json",
+          "properties": {
+            "encoding": "UTF8"
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.StreamAnalytics/streamingjobs/outputs",
+      "apiVersion": "2021-10-01-preview",
+      "name": "[format('{0}/cosmosOutput', variables('asaJobName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.StreamAnalytics/streamingjobs', variables('asaJobName'))]"
+      ],
+      "properties": {
+        "datasource": {
+          "type": "Microsoft.Storage/DocumentDB",
+          "properties": {
+            "accountId": "[variables('cosmosAccountName')]",
+            "accountKey": "[listKeys(resourceId('Microsoft.DocumentDB/databaseAccounts', variables('cosmosAccountName')), '2024-05-15').primaryMasterKey]",
+            "database": "[variables('cosmosDatabaseName')]",
+            "collectionNamePattern": "[variables('curatedContainerName')]",
+            "documentId": "id"
+          }
+        },
+        "serialization": {
+          "type": "Json",
+          "properties": {
+            "encoding": "UTF8",
+            "format": "LineSeparated"
+          }
+        }
+      }
+    },
+    {
+      "type": "Microsoft.StreamAnalytics/streamingjobs/transformations",
+      "apiVersion": "2021-10-01-preview",
+      "name": "[format('{0}/curateSubwayEvents', variables('asaJobName'))]",
+      "dependsOn": [
+        "[resourceId('Microsoft.StreamAnalytics/streamingjobs/inputs', variables('asaJobName'), 'eventHubInput')]",
+        "[resourceId('Microsoft.StreamAnalytics/streamingjobs/outputs', variables('asaJobName'), 'cosmosOutput')]"
+      ],
+      "properties": {
+        "streamingUnits": 1,
+        "query": "SELECT id, stationName, lineName, direction, arrivalMessage, trainStatus, receivedAt, collectedAtKst, source, System.Timestamp() AS processedAt INTO cosmosOutput FROM eventHubInput"
+      }
+    }
+  ],
+  "outputs": {
+    "functionAppName": {
+      "type": "string",
+      "value": "[variables('functionAppName')]"
+    },
+    "streamAnalyticsJobName": {
+      "type": "string",
+      "value": "[variables('asaJobName')]"
+    },
+    "cosmosAccountName": {
+      "type": "string",
+      "value": "[variables('cosmosAccountName')]"
+    },
+    "openAiAccountName": {
+      "type": "string",
+      "value": "[variables('openAiAccountName')]"
+    }
+  }
+}

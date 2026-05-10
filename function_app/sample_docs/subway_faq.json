@@ -1,0 +1,26 @@
+[
+  {
+    "id": "sample-gangnam-2",
+    "title": "강남역 2호선 예시 도착 정보",
+    "stationName": "강남",
+    "lineName": "2호선",
+    "source": "sample",
+    "content": "강남역 2호선 성수행 열차는 전역을 출발한 상태입니다. 신도림행 열차는 약 5분 후 도착 예정입니다. 이 문서는 API 키 없이도 RAG 흐름을 테스트하기 위한 샘플입니다."
+  },
+  {
+    "id": "sample-seoul-station-1",
+    "title": "서울역 1호선 예시 도착 정보",
+    "stationName": "서울역",
+    "lineName": "1호선",
+    "source": "sample",
+    "content": "서울역 1호선 인천행 열차는 운행 중이며, 다음 열차는 약 4분 후 도착하는 것으로 가정한 샘플 데이터입니다."
+  },
+  {
+    "id": "sample-event-pipeline",
+    "title": "이벤트 파이프라인 역할",
+    "stationName": "공통",
+    "lineName": "공통",
+    "source": "sample",
+    "content": "이 예제에서 Function App은 지하철 API를 호출하고 Event Hub에 원천 이벤트를 보냅니다. Stream Analytics는 Event Hub 이벤트를 정제해서 Cosmos DB에 저장합니다. RAG 챗봇은 Cosmos DB의 벡터 문서를 검색해 답변합니다."
+  }
+]
